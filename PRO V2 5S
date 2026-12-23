@@ -1,0 +1,407 @@
+
+instrument {
+    name = "QMS CANDLESTICK REVERSAL REJECTION PRO V2 5S",
+    short_name = "QMS REVERSAL REJECTION V2",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================================
+-- 1. CONFIGURACOES
+-- =====================================================
+
+input_group {
+    "IDENTIFICACAO DA REJEICAO",
+
+    pavio_minimo = input(45, "Pavio minimo (%)", input.integer, 20, 90),
+    corpo_maximo = input(45, "Corpo maximo (%)", input.integer, 10, 80),
+    fechamento_minimo = input(60, "Fechamento rejeicao (%)", input.integer, 50, 90),
+    diferenca_pavios = input(10, "Superioridade pavio (%)", input.integer, 0, 50)
+}
+
+input_group {
+    "TENDENCIA EMA",
+
+    periodo_rapido = input(5, "EMA rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA lenta", input.integer, 2, 100)
+}
+
+input_group {
+    "ESTRUTURA DO MERCADO",
+
+    periodo_estrutura = input(20, "Periodo suporte resistencia", input.integer, 5, 100),
+    periodo_busca = input(30, "Busca topos e fundos", input.integer, 10, 100),
+    distancia_pivos = input(5, "Distancia dos pivos", input.integer, 3, 15),
+    tolerancia_pivos = input(0.15, "Tolerancia pivos (%)", input.double, 0.05, 1.00)
+}
+
+input_group {
+    "FILTRO ATR",
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 2, 100),
+    tamanho_minimo = input(0.15, "Tamanho minimo ATR", input.double, 0.01, 2.0),
+    fator_proximidade = input(0.25, "Proximidade ATR", input.double, 0.05, 1.00)
+}
+
+input_group {
+    "QUALIDADE DA REVERSAO",
+
+    pontuacao_minima = input(2, "Pontuacao minima", input.integer, 1, 5),
+    usar_contexto = input(1, "Usar contexto anterior", input.integer, 0, 1),
+    antecipacao = input(1, "Permitir antecipacao", input.integer, 0, 1)
+}
+
+input_group {
+    "CORES DAS SETAS",
+
+    cor_call = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_put = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_alta = input {
+        default = "#2196FF",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#A020F0",
+        type = input.color
+    },
+
+    cor_neutra = input {
+        default = "#808080",
+        type = input.color
+    }
+}
+
+-- =====================================================
+-- 2. MEDIAS E TENDENCIA
+-- =====================================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+tendencia_alta = ema_rapida > ema_lenta
+tendencia_baixa = ema_rapida < ema_lenta
+
+cor_media = iff(
+    tendencia_alta,
+    cor_alta,
+    iff(tendencia_baixa, cor_baixa, cor_neutra)
+)
+
+plot(
+    ema_lenta,
+    "EMA 13 REFERENCIA",
+    cor_media,
+    2
+)
+
+plot(
+    ema_rapida,
+    "EMA 5 DINAMICA",
+    cor_media,
+    1
+)
+
+-- =====================================================
+-- 3. ATR E VOLATILIDADE
+-- =====================================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+faixa_proximidade =
+    volatilidade * fator_proximidade
+
+amplitude =
+    max(high - low, 0.0000001)
+
+corpo =
+    abs(close - open)
+
+pavio_superior =
+    high - max(open, close)
+
+pavio_inferior =
+    min(open, close) - low
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+vela_valida =
+    amplitude >= volatilidade * tamanho_minimo
+
+-- =====================================================
+-- 4. SUPORTE E RESISTENCIA
+-- =====================================================
+
+resistencia =
+    highest(high[1], periodo_estrutura)
+
+suporte =
+    lowest(low[1], periodo_estrutura)
+
+perto_resistencia =
+    high >= resistencia - faixa_proximidade
+
+perto_suporte =
+    low <= suporte + faixa_proximidade
+
+plot(
+    resistencia,
+    "RESISTENCIA",
+    cor_neutra,
+    1
+)
+
+plot(
+    suporte,
+    "SUPORTE",
+    cor_neutra,
+    1
+)
+
+-- =====================================================
+-- 5. IDENTIFICACAO DE REJEICAO
+-- =====================================================
+
+rejeicao_topo =
+    percentual_pavio_superior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_superior >=
+    percentual_pavio_inferior + diferenca_pavios and
+    posicao_fechamento <=
+    (100 - fechamento_minimo) and
+    close < open and
+    vela_valida
+
+rejeicao_fundo =
+    percentual_pavio_inferior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_inferior >=
+    percentual_pavio_superior + diferenca_pavios and
+    posicao_fechamento >= fechamento_minimo and
+    close > open and
+    vela_valida
+
+-- =====================================================
+-- 6. TOPOS E FUNDOS DUPLOS
+-- =====================================================
+
+pivo_topo =
+    high[2] > high[3] and
+    high[2] >= high[1] and
+    high[2] >= high
+
+pivo_fundo =
+    low[2] < low[3] and
+    low[2] <= low[1] and
+    low[2] <= low
+
+topo_anterior =
+    highest(high[distancia_pivos + 3], periodo_busca)
+
+fundo_anterior =
+    lowest(low[distancia_pivos + 3], periodo_busca)
+
+distancia_topo =
+    abs(high[2] - topo_anterior) /
+    max(abs(topo_anterior), 0.0000001) * 100
+
+distancia_fundo =
+    abs(low[2] - fundo_anterior) /
+    max(abs(fundo_anterior), 0.0000001) * 100
+
+topo_duplo =
+    pivo_topo and
+    distancia_topo <= tolerancia_pivos
+
+fundo_duplo =
+    pivo_fundo and
+    distancia_fundo <= tolerancia_pivos
+
+resistencia_dupla = make_series()
+suporte_duplo = make_series()
+
+if topo_duplo then
+    resistencia_dupla:set(high[2])
+else
+    resistencia_dupla:set(resistencia_dupla[1])
+end
+
+if fundo_duplo then
+    suporte_duplo:set(low[2])
+else
+    suporte_duplo:set(suporte_duplo[1])
+end
+
+plot(
+    resistencia_dupla,
+    "TOPO DUPLO",
+    cor_put,
+    1
+)
+
+plot(
+    suporte_duplo,
+    "FUNDO DUPLO",
+    cor_call,
+    1
+)
+
+-- =====================================================
+-- 7. CONTEXTO ANTERIOR
+-- =====================================================
+
+contexto_alta =
+    close[1] > ema_lenta[1]
+
+contexto_baixa =
+    close[1] < ema_lenta[1]
+
+-- =====================================================
+-- 8. MUDANCA DE DIRECAO
+-- =====================================================
+
+virada_baixa =
+    close < ema_rapida and
+    (
+        close < close[1] or
+        close < low[1]
+    )
+
+virada_alta =
+    close > ema_rapida and
+    (
+        close > close[1] or
+        close > high[1]
+    )
+
+antecipacao_put =
+    close < ema_rapida and
+    close < open
+
+antecipacao_call =
+    close > ema_rapida and
+    close > open
+
+-- =====================================================
+-- 9. PONTUACAO DE QUALIDADE
+-- =====================================================
+
+pontos_put =
+    iff(perto_resistencia, 1, 0) +
+    iff(topo_duplo, 1, 0) +
+    iff(tendencia_alta, 1, 0) +
+    iff(virada_baixa, 1, 0) +
+    iff(contexto_alta, 1, 0)
+
+pontos_call =
+    iff(perto_suporte, 1, 0) +
+    iff(fundo_duplo, 1, 0) +
+    iff(tendencia_baixa, 1, 0) +
+    iff(virada_alta, 1, 0) +
+    iff(contexto_baixa, 1, 0)
+
+-- =====================================================
+-- 10. FILTRO DE ANTECIPACAO
+-- =====================================================
+
+confirmacao_put =
+    antecipacao == 1 and
+    antecipacao_put
+
+confirmacao_call =
+    antecipacao == 1 and
+    antecipacao_call
+
+-- =====================================================
+-- 11. SINAIS DE REVERSAO
+-- =====================================================
+
+condicao_put =
+    rejeicao_topo and
+    pontos_put >= pontuacao_minima and
+    (
+        usar_contexto == 0 or
+        contexto_alta or
+        perto_resistencia or
+        topo_duplo
+    ) and
+    (
+        confirmacao_put or
+        virada_baixa
+    )
+
+condicao_call =
+    rejeicao_fundo and
+    pontos_call >= pontuacao_minima and
+    (
+        usar_contexto == 0 or
+        contexto_baixa or
+        perto_suporte or
+        fundo_duplo
+    ) and
+    (
+        confirmacao_call or
+        virada_alta
+    )
+
+-- =====================================================
+-- 12. MEMORIA DE SINAIS
+-- =====================================================
+
+sinal_put =
+    condicao_put and
+    not condicao_put[1]
+
+sinal_call =
+    condicao_call and
+    not condicao_call[1]
+
+-- =====================================================
+-- 13. SETAS DE COMPRA E VENDA
+-- =====================================================
+
+plot_shape(
+    sinal_call,
+    "CALL - COMPRA",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_call,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_put,
+    "PUT - VENDA",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_put,
+    shape_location.abovebar
+)
+
+-- =====================================================
+-- 14. FIM
+-- QMS REVERSAL REJECTION V2 - SETAS
+-- =====================================================
