@@ -1,0 +1,159 @@
+
+instrument {
+    name = "QMS CANDLESTICK REVERSAL REJECTION PRO 5S",
+    short_name = "QMS REVERSAL REJECTION",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- ==========================================
+-- 1. CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "IDENTIFICACAO DA REJEICAO",
+
+    pavio_minimo = input(45, "Pavio minimo (%)", input.integer, 20, 90),
+    corpo_maximo = input(45, "Corpo maximo (%)", input.integer, 10, 80),
+    fechamento_minimo = input(60, "Fechamento de rejeicao (%)", input.integer, 50, 90),
+    diferenca_pavios = input(10, "Superioridade do pavio (%)", input.integer, 0, 50)
+}
+
+input_group {
+    "FILTRO DE QUALIDADE",
+
+    periodo_media = input(10, "Periodo de referencia", input.integer, 2, 50),
+    usar_contexto = input(1, "Usar contexto anterior (1=sim)", input.integer, 0, 1),
+    tamanho_minimo = input(0.15, "Tamanho minimo da vela (ATR)", input.double, 0.01, 2.0)
+}
+
+input_group {
+    "CORES",
+
+    cor_call = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_put = input {
+        default = "#F44336",
+        type = input.color
+    }
+}
+
+-- ==========================================
+-- 2. ESTRUTURA DO CANDLE
+-- ==========================================
+
+amplitude = max(high - low, 0.0000001)
+
+corpo = abs(close - open)
+
+pavio_superior = high - max(open, close)
+
+pavio_inferior = min(open, close) - low
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+-- ==========================================
+-- 3. FILTRO DE TAMANHO
+-- ==========================================
+
+atr_atual = atr(14)
+
+vela_valida =
+    amplitude >=
+    max(atr_atual * tamanho_minimo, 0.0000001)
+
+-- ==========================================
+-- 4. REJEICAO DE TOPO
+-- ==========================================
+
+rejeicao_topo =
+    percentual_pavio_superior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_superior >=
+    percentual_pavio_inferior + diferenca_pavios and
+    posicao_fechamento <=
+    (100 - fechamento_minimo) and
+    close < open and
+    vela_valida
+
+-- ==========================================
+-- 5. REJEICAO DE FUNDO
+-- ==========================================
+
+rejeicao_fundo =
+    percentual_pavio_inferior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_inferior >=
+    percentual_pavio_superior + diferenca_pavios and
+    posicao_fechamento >= fechamento_minimo and
+    close > open and
+    vela_valida
+
+-- ==========================================
+-- 6. CONTEXTO ANTERIOR
+-- ==========================================
+
+referencia = sma(close, periodo_media)
+
+contexto_alta =
+    close[1] > referencia[1]
+
+contexto_baixa =
+    close[1] < referencia[1]
+
+-- ==========================================
+-- 7. CONFIRMACAO DO CONTEXTO
+-- ==========================================
+
+sinal_put =
+    rejeicao_topo and
+    (
+        usar_contexto == 0 or
+        contexto_alta
+    )
+
+sinal_call =
+    rejeicao_fundo and
+    (
+        usar_contexto == 0 or
+        contexto_baixa
+    )
+
+-- ==========================================
+-- 8. SINAIS NO GRAFICO
+-- ==========================================
+
+plot_shape(
+    sinal_call,
+    "CALL - REJEICAO DE FUNDO",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_call,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_put,
+    "PUT - REJEICAO DE TOPO",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_put,
+    shape_location.abovebar
+)
+
+-- ==========================================
+-- FIM QMS CANDLESTICK REVERSAL REJECTION PRO
+-- ==========================================
